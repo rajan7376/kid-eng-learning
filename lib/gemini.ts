@@ -14,7 +14,7 @@ const PROMPT = `你是英語教材分析助手。輸入是「親師小語」週�
    - 一個單字若有多個詞性(如 cause 同時 v. 與 n.)且各自有例句，拆成多筆。
    - 片語區塊的每個片語：part_of_speech 填 "phr."；若講義沒附例句，請幫該片語造一個簡單、適合國小學生的正確英文例句(sentence)與簡短繁體中文翻譯(sentence_zh)。
    - 每筆欄位: english_word(英文單字/片語), part_of_speech(詞性如 n./v./adj./prep./ph./phr.),
-     word_meaning_zh(精簡繁體中文詞義，最多 20 字以內，嚴禁附加解釋、括號備註、思考過程或重複字句), sentence(英文例句), sentence_zh(簡短繁體中文翻譯，來源若無請你翻譯)。
+     word_meaning_zh(純繁體中文詞義，最多 15 字以內；嚴禁出現詞性縮寫如 n./adj.、任何英文字母、解釋或思考過程；若原講義缺少中文，請自動補上最符合的純中文詞義), sentence(英文例句), sentence_zh(簡短繁體中文翻譯，來源若無請你翻譯)。
 只輸出 JSON，不要任何額外文字或 markdown。`;
 
 const responseSchema = {
@@ -141,4 +141,65 @@ export function inlinePart(base64: string, mimeType: string): Part {
 
 export function textPart(text: string): Part {
   return { text };
+}
+
+const meaningFixSchema = {
+  type: SchemaType.OBJECT,
+  properties: {
+    items: {
+      type: SchemaType.ARRAY,
+      items: {
+        type: SchemaType.OBJECT,
+        properties: {
+          id: { type: SchemaType.STRING },
+          meaning_zh: { type: SchemaType.STRING },
+        },
+        required: ["id", "meaning_zh"],
+      },
+    },
+  },
+  required: ["items"],
+} as const;
+
+/** 為缺少中文詞義的單字卡補上精簡純繁體中文詞義 */
+export async function fillMissingMeanings(
+  cards: Array<{ id: string; english_word: string; sentence?: string | null }>,
+): Promise<Record<string, string>> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || cards.length === 0) return {};
+
+  const genAI = new GoogleGenerativeAI(apiKey);
+  const model = genAI.getGenerativeModel({
+    model: process.env.GEMINI_MODEL || "gemini-2.0-flash",
+    generationConfig: {
+      responseMimeType: "application/json",
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      responseSchema: meaningFixSchema as any,
+      temperature: 0.2,
+      maxOutputTokens: 2048,
+    },
+  });
+
+  const list = cards
+    .map((c) => `- id: ${c.id} | word: ${c.english_word}${c.sentence ? ` | sentence: ${c.sentence}` : ""}`)
+    .join("\n");
+
+  const prompt = `請為以下國小英文單字/片語補上最符合例句語境的「純繁體中文」詞義。
+規則：
+1. meaning_zh 只能寫精簡純繁體中文（最多 12 字以內），例如「模型製作；塑形」、「固體」。
+2. 嚴禁出現任何英文字母、詞性縮寫（如 n. / v. / adj.）、括號註記或解釋。
+3. 只輸出 JSON。
+
+清單：
+${list}`;
+
+  const result = await model.generateContent(prompt);
+  const parsed = JSON.parse(result.response.text()) as {
+    items?: Array<{ id: string; meaning_zh: string }>;
+  };
+  const out: Record<string, string> = {};
+  for (const item of parsed.items ?? []) {
+    if (item.id && item.meaning_zh) out[item.id] = item.meaning_zh.trim();
+  }
+  return out;
 }

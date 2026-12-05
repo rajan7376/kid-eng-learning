@@ -33,6 +33,9 @@
 5. **升級真人美語發音（Azure Speech + 優先等真人音檔）**：
    - 已於 Vercel 填入 `AZURE_SPEECH_KEY` 與 `AZURE_SPEECH_REGION`（Free F0 免費方案）。
    - 修改 `lib/speak.ts` 優先等待真人語音生成並播放（不再搶快播機器人瀏覽器語音）；`lib/edgeTts.ts` 備用預設音色改為標準美式女聲 `en-US-AvaNeural`，慢速調整為 `0.7`。
+6. **聽力測驗純中文選項過濾 ＋ 缺中文卡片 AI 自動補齊**：
+   - 新增 `cleanChineseMeaning`（`lib/rules.ts`）清除詞性與英文雜質，`ListeningTest.tsx` 只顯示純中文選項。
+   - 新增 `/api/fix-meanings` 與 `fillMissingMeanings`（`lib/gemini.ts`），打開舊週次時若發現卡片缺純中文，背景自動請 AI 補齊並寫回倉庫；新上傳講義規則亦要求純繁體中文且缺中文自動補上。
 
 ## 3. 待解決問題 / 後續可優化項目
 - **W15 (12/07-12/11) 已存在的異常單字卡**：`4A` 班 W15 裡有一筆中文意思殘留 AI 思考長文（「擅長於助人/擅長於某事…」），可透過後台或資料庫手動修正，或重新上傳該週講義覆蓋。

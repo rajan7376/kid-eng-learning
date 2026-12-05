@@ -38,3 +38,15 @@ export function ageDays(createdAt: string): number {
   const today = new Date(taipeiToday());
   return Math.floor((today.getTime() - created.getTime()) / 86_400_000);
 }
+
+// 清理中文詞義：去掉詞性(n./adj.等)與英文字母註記(Am/Br等)，只留純中文；若無中文字回傳空字串
+export function cleanChineseMeaning(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const s = raw
+    .replace(/[（(][^）)]*[A-Za-z][^）)]*[）)]/g, " ")
+    .replace(/[A-Za-z]+\.?/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s;；,，、/／.．:：\-–—]+|[\s;；,，、/／.．:：\-–—]+$/g, "")
+    .trim();
+  return /[\u4e00-\u9fff]/.test(s) ? s : "";
+}

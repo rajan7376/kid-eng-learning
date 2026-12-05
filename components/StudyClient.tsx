@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { ClassRow, WeekRow, WordCardRow } from "@/lib/types";
 import { CREATURES, POINTS_PER_CREATURE, type Creature } from "@/lib/creatures";
+import { cleanChineseMeaning } from "@/lib/rules";
 import { useStudent } from "@/lib/useStudent";
 import WordCardView from "./WordCardView";
 import ListeningTest from "./ListeningTest";
@@ -62,8 +63,31 @@ export default function StudyClient({ classes, weeks }: Props) {
   useEffect(() => { const first = weeks.filter((w) => w.class_id === classId)[0]?.id ?? ""; setWeekId(first); }, [classId, weeks]);
   useEffect(() => {
     if (!weekId) { setCards([]); return; }
+    let cancelled = false;
     setLoading(true);
-    supabase.from("word_cards").select("*").eq("week_id", weekId).order("sort_order", { ascending: true }).then(({ data }) => { setCards((data ?? []) as WordCardRow[]); setLoading(false); });
+    supabase.from("word_cards").select("*").eq("week_id", weekId).order("sort_order", { ascending: true }).then(({ data }) => {
+      if (cancelled) return;
+      const list = (data ?? []) as WordCardRow[];
+      setCards(list);
+      setLoading(false);
+      // 若舊週次有卡片缺純中文詞義，背景請 AI 補齊並存回資料庫
+      if (list.some((c) => !cleanChineseMeaning(c.word_meaning_zh))) {
+        fetch("/api/fix-meanings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ weekId }),
+        })
+          .then((r) => r.json())
+          .then((d: { updated?: Record<string, string> }) => {
+            if (cancelled || !d.updated || Object.keys(d.updated).length === 0) return;
+            setCards((prev) =>
+              prev.map((c) => (d.updated![c.id] ? { ...c, word_meaning_zh: d.updated![c.id] } : c)),
+            );
+          })
+          .catch(() => {});
+      }
+    });
+    return () => { cancelled = true; };
   }, [weekId]);
 
   if (classes.length === 0) return ( <div className="text-center py-16 text-slate-500">還沒有任何單字。請管理員先到後台上傳講義建立內容。</div> );

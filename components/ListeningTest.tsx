@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { WordCardRow } from "@/lib/types";
 import { speak } from "@/lib/speak";
+import { cleanChineseMeaning } from "@/lib/rules";
 
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
@@ -80,7 +81,7 @@ interface Response {
 
 function buildQuestions(cards: WordCardRow[]): Question[] {
   const meanings = Array.from(
-    new Set(cards.map((c) => c.word_meaning_zh).filter(Boolean) as string[]),
+    new Set(cards.map((c) => cleanChineseMeaning(c.word_meaning_zh)).filter(Boolean)),
   );
 
   return shuffle(cards)
@@ -100,7 +101,8 @@ function buildQuestions(cards: WordCardRow[]): Question[] {
       const blanked = fromSentence
         ? card.sentence!.replace(new RegExp(escapeRegExp(primary), "ig"), "＿＿＿＿")
         : "";
-      const correct = card.word_meaning_zh || word;
+      const correct = cleanChineseMeaning(card.word_meaning_zh);
+      if (!correct) return null;
       const distractors = shuffle(meanings.filter((m) => m !== correct)).slice(0, 3);
       return {
         card,
