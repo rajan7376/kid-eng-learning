@@ -18,14 +18,14 @@ export async function synthesizeEdge(text: string, speed: Speed): Promise<Buffer
   const voice =
     process.env.EDGE_TTS_VOICE ||
     process.env.AZURE_TTS_VOICE ||
-    "en-US-AnaNeural"; // 童聲，適合兒童
+    "en-US-AvaNeural"; // 標準美式女聲，咬字清晰
 
   const tts = new MsEdgeTTS();
   await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
 
   // rate 為倍率：1.0 正常、< 1 變慢
   const { audioStream } = await tts.toStream(escapeXml(text), {
-    rate: speed === "slow" ? 0.6 : 1.0,
+    rate: speed === "slow" ? 0.7 : 1.0,
   });
 
   const chunks: Buffer[] = [];

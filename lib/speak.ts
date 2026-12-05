@@ -62,7 +62,7 @@ async function browserSpeak(
     const u = new SpeechSynthesisUtterance(text);
     u.lang = lang;
     if (voice) u.voice = voice;
-    u.rate = speed === "slow" ? 0.45 : 1.0;
+    u.rate = speed === "slow" ? 0.7 : 1.0;
     u.pitch = 1.0;
     u.onend = () => resolve();
     u.onerror = () => resolve();
@@ -109,19 +109,17 @@ export async function speak(
   fallbackText: string,
 ): Promise<void> {
   try {
-    // 只查快取，立刻回應
+    // 優先等待並播放後端 Azure/Edge 真人語音（已快取會秒播，未快取則現錄並存起來）
     const res = await fetch("/api/tts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cardId, target, speed, cacheOnly: true }),
+      body: JSON.stringify({ cardId, target, speed }),
     });
     const data = await res.json().catch(() => ({}) as Record<string, string>);
     if (res.ok && data.url) {
-      await playUrl(data.url); // 命中快取：真人語音
+      await playUrl(data.url);
       return;
     }
-    // 未命中：先用瀏覽器語音秒發聲，背景生成真人快取，下次就秒播真人
-    void prefetchAudio(cardId, target, speed);
     await browserSpeak(data.text ?? fallbackText, speed, "en-US");
   } catch {
     await browserSpeak(fallbackText, speed, "en-US");
