@@ -13,7 +13,7 @@ const PROMPT = `你是英語教材分析助手。輸入是「親師小語」週�
    - 英文單字或例句若被換行拆開，要合併成完整字串。
    - 一個單字若有多個詞性(如 cause 同時 v. 與 n.)且各自有例句，拆成多筆。
    - 每筆欄位: english_word(英文單字/片語), part_of_speech(詞性如 n./v./adj./prep./ph./phr.),
-     word_meaning_zh(中文詞義), sentence(英文例句), sentence_zh(中文翻譯，來源若無請你翻譯)。
+     word_meaning_zh(精簡繁體中文詞義，最多 20 字以內，嚴禁附加解釋、括號備註、思考過程或重複字句), sentence(英文例句), sentence_zh(簡短繁體中文翻譯，來源若無請你翻譯)。
 只輸出 JSON，不要任何額外文字或 markdown。`;
 
 const responseSchema = {
@@ -45,21 +45,31 @@ export async function extractHandout(parts: Part[]): Promise<ExtractedHandout> {
   if (!apiKey) throw new Error("GEMINI_API_KEY 未設定");
 
   const genAI = new GoogleGenerativeAI(apiKey);
-  const model = genAI.getGenerativeModel({
-    model: process.env.GEMINI_MODEL || "gemini-2.0-flash",
-    generationConfig: {
-      responseMimeType: "application/json",
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      responseSchema: responseSchema as any,
-      temperature: 0.2,
-    },
-  });
+  const temps = [0.2, 0.4];
+  let lastErr: unknown;
+  for (const temperature of temps) {
+    try {
+      const model = genAI.getGenerativeModel({
+        model: process.env.GEMINI_MODEL || "gemini-2.0-flash",
+        generationConfig: {
+          responseMimeType: "application/json",
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          responseSchema: responseSchema as any,
+          temperature,
+          maxOutputTokens: 8192,
+        },
+      });
 
-  const result = await model.generateContent([{ text: PROMPT }, ...parts]);
-  const text = result.response.text();
-  const parsed = JSON.parse(text) as ExtractedHandout;
-  if (!parsed.cards) parsed.cards = [];
-  return parsed;
+      const result = await model.generateContent([{ text: PROMPT }, ...parts]);
+      const text = result.response.text();
+      const parsed = JSON.parse(text) as ExtractedHandout;
+      if (!parsed.cards) parsed.cards = [];
+      return parsed;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("AI 解析失敗，請重新上傳一次");
 }
 
 const teachSchema = {

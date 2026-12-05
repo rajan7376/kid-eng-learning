@@ -27,8 +27,11 @@ export async function POST(req: Request) {
 
   const admin = createAdminClient();
 
-  // 每日複習：每字每天一次；滿 GRADUATE_DAYS 天答對 → 畢業 +1 點
+  // 每日複習：每字每天一次；必須答對才算完成今天複習，滿 GRADUATE_DAYS 天答對 → 畢業 +1 點
   if (body.action === "review" && body.cardId) {
+    if (!body.correct) {
+      return NextResponse.json({ graduated: false, reviewed: false });
+    }
     const { data: m } = await admin
       .from("student_mistakes")
       .select("created_at, last_reviewed")

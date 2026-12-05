@@ -66,6 +66,7 @@ export default function BossBattle({
   const [input, setInput] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [graduatedNow, setGraduatedNow] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const current = queue[idx];
   const finished = started && idx >= queue.length;
@@ -89,11 +90,18 @@ export default function BossBattle({
   async function submit() {
     if (submitted || !current) return;
     setSubmitted(true);
-    const r = await onReview(current.id, isCorrect);
+    if (!isCorrect) return;
+    const r = await onReview(current.id, true);
     if (r.graduated) {
       setGraduatedNow(true);
       if (r.newly.length > 0) onGraduate(r.newly);
     }
+  }
+
+  function retry() {
+    setInput("");
+    setSubmitted(false);
+    setTimeout(() => inputRef.current?.focus(), 0);
   }
 
   function next() {
@@ -220,6 +228,7 @@ export default function BossBattle({
         className="flex gap-2"
       >
         <input
+          ref={inputRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={submitted}
@@ -257,16 +266,25 @@ export default function BossBattle({
               <span className="text-green-600 font-bold">答對了！繼續保持 💪</span>
             ) : (
               <span className="text-rose-500">
-                正確答案：<span className="font-bold">{current.english_word}</span>
+                答錯囉，正確答案：<span className="font-bold">{current.english_word}</span>（再拼一次過關！）
               </span>
             )}
           </p>
-          <button
-            onClick={next}
-            className="rounded-full bg-brand text-white px-6 py-2 font-bold"
-          >
-            {idx + 1 >= queue.length ? "看結果" : "下一個"}
-          </button>
+          {isCorrect ? (
+            <button
+              onClick={next}
+              className="rounded-full bg-brand text-white px-6 py-2 font-bold"
+            >
+              {idx + 1 >= queue.length ? "看結果" : "下一個"}
+            </button>
+          ) : (
+            <button
+              onClick={retry}
+              className="rounded-full bg-rose-500 text-white px-6 py-2 font-bold"
+            >
+              再試一次
+            </button>
+          )}
         </div>
       )}
     </div>

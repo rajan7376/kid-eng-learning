@@ -80,7 +80,9 @@ export function useStudent() {
         setMistakes((prev) => prev.filter((m) => m.id !== cardId)); setPoints(d.points); setUnlockedCount(d.unlockedCount);
         return { graduated: true, newly: CREATURES.slice(d.prevUnlocked, d.unlockedCount) };
       }
-      setMistakes((prev) => prev.map((m) => (m.id === cardId ? { ...m, reviewedToday: true } : m)) );
+      if (correct && d.reviewed !== false) {
+        setMistakes((prev) => prev.map((m) => (m.id === cardId ? { ...m, reviewedToday: true } : m)) );
+      }
       return { graduated: false, newly: [] };
     }, []);
 

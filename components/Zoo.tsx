@@ -88,7 +88,7 @@ export default function Zoo({
   const [activePetId, setActivePetId] = useState<string | null>(null);
   const [petWords, setPetWords] = useState<Record<string, string>>({});
   const [treasure, setTreasure] = useState<{ rx: number; ry: number; found: boolean } | null>(null);
-  const [rewardModal, setRewardModal] = useState<{ name: string; emoji: string; count: number } | null>(null);
+  const [rewardModal, setRewardModal] = useState<{ name: string; emoji: string; count: number; capped?: boolean } | null>(null);
 
   useEffect(() => {
     const el = ref.current;
@@ -190,7 +190,15 @@ export default function Zoo({
       if (d.ok && d.reward) {
         setRewardModal(d.reward);
         if (d.care) setLocalCare(d.care);
-        setMsg(`🎉 恭喜獲得 ${d.reward.emoji} ${d.reward.name} x${d.reward.count}！`);
+        if (d.reward.count > 0) {
+          setMsg(
+            d.reward.capped
+              ? `🎉 獲得 ${d.reward.emoji} ${d.reward.name} x${d.reward.count}（包包已滿 5 個囉！）`
+              : `🎉 恭喜獲得 ${d.reward.emoji} ${d.reward.name} x${d.reward.count}！`,
+          );
+        } else {
+          setMsg(`🎒 寶箱裡有 ${d.reward.emoji} ${d.reward.name}，但你的包包已滿（上限 5 個）囉！`);
+        }
       } else {
         setMsg("🎉 寶箱打開了，但什麼也沒有！");
       }
@@ -314,10 +322,18 @@ export default function Zoo({
               <span className="text-4xl">{rewardModal.emoji}</span>
               <div className="text-left">
                 <p className="font-extrabold text-slate-700 text-sm">{rewardModal.name}</p>
-                <p className="text-xs text-amber-600 font-bold">獲得數量 +{rewardModal.count}</p>
+                <p className="text-xs text-amber-600 font-bold">
+                  {rewardModal.count > 0 ? `實際獲得 +${rewardModal.count}` : "包包已滿（上限 5 個）"}
+                </p>
               </div>
             </div>
-            <p className="text-xs text-slate-500 font-bold">道具已自動收入你的背包囉！</p>
+            <p className="text-xs text-slate-500 font-bold">
+              {rewardModal.count === 0
+                ? "你的道具包包已經裝滿 5 個囉，先用掉再來開寶箱吧！"
+                : rewardModal.capped
+                  ? "道具已放入背包，目前已經裝滿 5 個上限囉！"
+                  : "道具已自動收入你的背包囉！"}
+            </p>
             <button
               type="button"
               onClick={() => setRewardModal(null)}

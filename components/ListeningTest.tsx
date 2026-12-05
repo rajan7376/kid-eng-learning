@@ -366,7 +366,7 @@ export default function ListeningTest({
           </>
         ) : (
           <p className="font-bold text-slate-600 mb-2">
-            2. 依發音與中文意思「{current.card.word_meaning_zh}」，拼出英文單字：
+            2. 聽發音，拼出英文單字：
           </p>
         )}
         <form

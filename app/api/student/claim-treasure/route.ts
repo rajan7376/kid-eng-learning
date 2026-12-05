@@ -21,14 +21,18 @@ export async function POST() {
 
   const care: CareRow = progress.care || {};
 
-  // 隨機發放 1~2 根胡蘿蔔 或 1~2 把掃把
+  // 隨機發放 1~2 根胡蘿蔔 或 1~2 把掃把（依上限計算實際獲得數量）
   const isFeed = Math.random() < 0.5;
-  const count = Math.random() < 0.5 ? 1 : 2;
+  const rolled = Math.random() < 0.5 ? 1 : 2;
+  const before = isFeed ? (care.feed ?? 0) : (care.broom ?? 0);
+  const after = Math.min(CARE_ITEM_CAP, before + rolled);
+  const actualCount = after - before;
+  const capped = actualCount < rolled;
 
   if (isFeed) {
-    care.feed = Math.min(CARE_ITEM_CAP, (care.feed ?? 0) + count);
+    care.feed = after;
   } else {
-    care.broom = Math.min(CARE_ITEM_CAP, (care.broom ?? 0) + count);
+    care.broom = after;
   }
 
   await admin
@@ -45,7 +49,9 @@ export async function POST() {
       type: isFeed ? "feed" : "broom",
       name: isFeed ? "胡蘿蔔" : "掃把",
       emoji: isFeed ? "🥕" : "🧹",
-      count,
+      count: actualCount,
+      rolled,
+      capped,
     },
     care: careView,
   });
