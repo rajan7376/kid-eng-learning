@@ -54,9 +54,19 @@ export default async function AdminPage() {
     return a.email.localeCompare(b.email);
   });
 
+  // 5. 讀取班級與週次清單供「資料管理」使用
+  const [{ data: classesData }, { data: weeksData }] = await Promise.all([
+    admin.from("classes").select("*").order("code", { ascending: true }),
+    admin.from("weeks").select("*").order("sort_order", { ascending: false }),
+  ]);
+
   return (
     <main className="max-w-6xl mx-auto p-4 space-y-6">
-      <AdminClient users={users} />
+      <AdminClient
+        users={users}
+        classes={classesData ?? []}
+        weeks={weeksData ?? []}
+      />
     </main>
   );
 }

@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { DECORATIONS } from "@/lib/decorations";
+import { createClient } from "@/lib/supabase/client";
+import type { ClassRow, WeekRow, WordCardRow } from "@/lib/types";
 
 interface UserRow {
   id: string;
@@ -20,11 +22,73 @@ interface UserRow {
 
 interface Props {
   users: UserRow[];
+  classes: ClassRow[];
+  weeks: WeekRow[];
 }
 
-export default function AdminClient({ users }: Props) {
+export default function AdminClient({ users, classes: initialClasses, weeks: initialWeeks }: Props) {
   const router = useRouter();
+  const supabase = useMemo(() => createClient(), []);
   const [activeTab, setActiveTab] = useState<"accounts" | "data" | "pricing">("accounts");
+
+  // 講義資料管理狀態
+  const [classList, setClassList] = useState<ClassRow[]>(initialClasses);
+  const [weekList, setWeekList] = useState<WeekRow[]>(initialWeeks);
+  useEffect(() => { setClassList(initialClasses); }, [initialClasses]);
+  useEffect(() => { setWeekList(initialWeeks); }, [initialWeeks]);
+
+  const [selectedClassId, setSelectedClassId] = useState<string>(initialClasses[0]?.id ?? "");
+  const filteredWeeks = useMemo(
+    () => weekList.filter((w) => w.class_id === selectedClassId),
+    [weekList, selectedClassId],
+  );
+  const [selectedWeekId, setSelectedWeekId] = useState<string>(
+    initialWeeks.find((w) => w.class_id === (initialClasses[0]?.id ?? ""))?.id ?? "",
+  );
+  const [cards, setCards] = useState<WordCardRow[]>([]);
+  const [loadingCards, setLoadingCards] = useState(false);
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState<{
+    english_word: string;
+    part_of_speech: string;
+    word_meaning_zh: string;
+    sentence: string;
+    sentence_zh: string;
+  }>({
+    english_word: "",
+    part_of_speech: "",
+    word_meaning_zh: "",
+    sentence: "",
+    sentence_zh: "",
+  });
+  const [savingCard, setSavingCard] = useState(false);
+
+  useEffect(() => {
+    if (!filteredWeeks.some((w) => w.id === selectedWeekId)) {
+      setSelectedWeekId(filteredWeeks[0]?.id ?? "");
+    }
+  }, [filteredWeeks, selectedWeekId]);
+
+  useEffect(() => {
+    if (activeTab !== "data" || !selectedWeekId) {
+      setCards([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingCards(true);
+    setEditingCardId(null);
+    supabase
+      .from("word_cards")
+      .select("*")
+      .eq("week_id", selectedWeekId)
+      .order("sort_order", { ascending: true })
+      .then(({ data }) => {
+        if (cancelled) return;
+        setCards((data ?? []) as WordCardRow[]);
+        setLoadingCards(false);
+      });
+    return () => { cancelled = true; };
+  }, [activeTab, selectedWeekId, supabase]);
   
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -146,6 +210,100 @@ export default function AdminClient({ users }: Props) {
       }
     } catch (e) {
       alert("發生錯誤");
+    }
+  }
+
+  async function adminDataOp(op: string, id: string, values?: Record<string, unknown>) {
+    const res = await fetch("/api/admin/data", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ op, id, values }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) {
+      throw new Error(data.error || "操作失敗");
+    }
+  }
+
+  async function handleEditWeek() {
+    const wk = weekList.find((w) => w.id === selectedWeekId);
+    if (!wk) return;
+    const newLabel = prompt("請輸入新的週次名稱（例：W15）：", wk.week_label);
+    if (newLabel === null || !newLabel.trim()) return;
+    const newRange = prompt("請輸入日期區間（例：12/07-12/11，可留空）：", wk.date_range ?? "");
+    if (newRange === null) return;
+    try {
+      await adminDataOp("updateWeek", wk.id, {
+        week_label: newLabel.trim(),
+        date_range: newRange.trim() || null,
+      });
+      setWeekList((prev) =>
+        prev.map((w) =>
+          w.id === wk.id ? { ...w, week_label: newLabel.trim(), date_range: newRange.trim() || null } : w,
+        ),
+      );
+      router.refresh();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "修改失敗");
+    }
+  }
+
+  async function handleDeleteWeek() {
+    const wk = weekList.find((w) => w.id === selectedWeekId);
+    if (!wk) return;
+    if (!confirm(`確定要刪除整份「${wk.week_label}${wk.date_range ? ` (${wk.date_range})` : ""}」講義與裡面的所有單字嗎？刪除後無法復原！`)) return;
+    try {
+      await adminDataOp("deleteWeek", wk.id);
+      setWeekList((prev) => prev.filter((w) => w.id !== wk.id));
+      setCards([]);
+      router.refresh();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "刪除失敗");
+    }
+  }
+
+  function startEditCard(c: WordCardRow) {
+    setEditingCardId(c.id);
+    setEditForm({
+      english_word: c.english_word ?? "",
+      part_of_speech: c.part_of_speech ?? "",
+      word_meaning_zh: c.word_meaning_zh ?? "",
+      sentence: c.sentence ?? "",
+      sentence_zh: c.sentence_zh ?? "",
+    });
+  }
+
+  async function handleSaveCard(cardId: string) {
+    if (!editForm.english_word.trim()) {
+      alert("英文單字不能為空");
+      return;
+    }
+    setSavingCard(true);
+    try {
+      const patch = {
+        english_word: editForm.english_word.trim(),
+        part_of_speech: editForm.part_of_speech.trim() || null,
+        word_meaning_zh: editForm.word_meaning_zh.trim() || null,
+        sentence: editForm.sentence.trim() || null,
+        sentence_zh: editForm.sentence_zh.trim() || null,
+      };
+      await adminDataOp("updateCard", cardId, patch);
+      setCards((prev) => prev.map((c) => (c.id === cardId ? { ...c, ...patch } : c)));
+      setEditingCardId(null);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "儲存失敗");
+    } finally {
+      setSavingCard(false);
+    }
+  }
+
+  async function handleDeleteCard(c: WordCardRow) {
+    if (!confirm(`確定要刪除單字「${c.english_word}」嗎？`)) return;
+    try {
+      await adminDataOp("deleteCard", c.id);
+      setCards((prev) => prev.filter((item) => item.id !== c.id));
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "刪除失敗");
     }
   }
 
@@ -281,9 +439,173 @@ export default function AdminClient({ users }: Props) {
       )}
 
       {activeTab === "data" && (
-        <div className="bg-white p-6 rounded-2xl card-shadow text-slate-600">
-          <h2 className="text-lg font-bold text-slate-700 mb-2">課程與講義資料管理</h2>
-          <p className="text-sm">您可以在此上傳或管理課程講義內容（可前往頂端「上傳講義」頁面進行檔案處理）。</p>
+        <div className="bg-white p-6 rounded-2xl card-shadow space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-bold text-slate-700">課程與講義資料管理</h2>
+              <p className="text-xs text-slate-500">可在此修改或刪除週次講義，以及編輯、刪除單張單字卡。</p>
+            </div>
+          </div>
+
+          {classList.length === 0 ? (
+            <p className="text-sm text-slate-400">目前還沒有任何講義資料，請先從上方「上傳講義」建立。</p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-end gap-3 bg-violet-50/50 p-4 rounded-xl border border-violet-100">
+                <label className="text-xs font-bold text-slate-600 flex flex-col gap-1 min-w-[140px]">
+                  班級
+                  <select
+                    value={selectedClassId}
+                    onChange={(e) => setSelectedClassId(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
+                  >
+                    {classList.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.code}{c.name ? ` (${c.name})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="text-xs font-bold text-slate-600 flex flex-col gap-1 min-w-[200px] flex-1">
+                  週次講義
+                  <select
+                    value={selectedWeekId}
+                    onChange={(e) => setSelectedWeekId(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
+                  >
+                    {filteredWeeks.length === 0 && <option value="">（此班級無講義）</option>}
+                    {filteredWeeks.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.week_label}{w.date_range ? ` (${w.date_range})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {selectedWeekId && (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={handleEditWeek}
+                      className="rounded-xl bg-white border border-violet-200 text-violet-700 px-3.5 py-2 text-xs font-bold hover:bg-violet-50"
+                    >
+                      ✏️ 修改週次
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDeleteWeek}
+                      className="rounded-xl bg-rose-50 border border-rose-200 text-rose-600 px-3.5 py-2 text-xs font-bold hover:bg-rose-100"
+                    >
+                      🗑️ 刪除整份講義
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {loadingCards ? (
+                <p className="text-sm text-slate-400 py-6 text-center">載入單字中…</p>
+              ) : cards.length === 0 ? (
+                <p className="text-sm text-slate-400 py-6 text-center">此週次目前沒有單字卡。</p>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-xs text-slate-500 font-bold">共 {cards.length} 筆單字／片語</p>
+                  <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
+                    {cards.map((c, idx) => {
+                      const isEditing = editingCardId === c.id;
+                      if (isEditing) {
+                        return (
+                          <div key={c.id} className="p-4 bg-violet-50/40 space-y-2">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <input
+                                value={editForm.english_word}
+                                onChange={(e) => setEditForm({ ...editForm, english_word: e.target.value })}
+                                placeholder="英文單字／片語"
+                                className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm bg-white"
+                              />
+                              <input
+                                value={editForm.part_of_speech}
+                                onChange={(e) => setEditForm({ ...editForm, part_of_speech: e.target.value })}
+                                placeholder="詞性 (如 n. / v. / phr.)"
+                                className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm bg-white"
+                              />
+                              <input
+                                value={editForm.word_meaning_zh}
+                                onChange={(e) => setEditForm({ ...editForm, word_meaning_zh: e.target.value })}
+                                placeholder="純中文意思"
+                                className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm bg-white"
+                              />
+                            </div>
+                            <input
+                              value={editForm.sentence}
+                              onChange={(e) => setEditForm({ ...editForm, sentence: e.target.value })}
+                              placeholder="英文例句"
+                              className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-sm bg-white"
+                            />
+                            <input
+                              value={editForm.sentence_zh}
+                              onChange={(e) => setEditForm({ ...editForm, sentence_zh: e.target.value })}
+                              placeholder="例句中文翻譯"
+                              className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-sm bg-white"
+                            />
+                            <div className="flex justify-end gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setEditingCardId(null)}
+                                className="rounded-lg bg-slate-100 text-slate-600 px-3 py-1.5 text-xs font-bold"
+                              >
+                                取消
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingCard}
+                                onClick={() => handleSaveCard(c.id)}
+                                className="rounded-lg bg-brand text-white px-4 py-1.5 text-xs font-bold disabled:opacity-50"
+                              >
+                                {savingCard ? "儲存中…" : "儲存"}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div key={c.id} className="p-3 hover:bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex flex-wrap items-baseline gap-2">
+                              <span className="text-xs text-slate-400 font-bold">{idx + 1}.</span>
+                              <span className="font-bold text-slate-800">{c.english_word}</span>
+                              {c.part_of_speech && (
+                                <span className="text-xs text-violet-600 bg-violet-50 px-1.5 py-0.5 rounded">{c.part_of_speech}</span>
+                              )}
+                              <span className="text-sm text-slate-700">{c.word_meaning_zh || "（無中文）"}</span>
+                            </div>
+                            {c.sentence && <p className="text-xs text-slate-500 break-words">{c.sentence}</p>}
+                            {c.sentence_zh && <p className="text-xs text-slate-400 break-words">{c.sentence_zh}</p>}
+                          </div>
+                          <div className="flex gap-2 shrink-0 text-xs font-bold">
+                            <button
+                              type="button"
+                              onClick={() => startEditCard(c)}
+                              className="text-violet-600 hover:underline px-2 py-1"
+                            >
+                              編輯
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCard(c)}
+                              className="text-rose-500 hover:underline px-2 py-1"
+                            >
+                              刪除
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
 
